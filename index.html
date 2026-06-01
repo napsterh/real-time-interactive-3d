@@ -1,0 +1,1944 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aether - Interactive 3D Particle System</title>
+  
+  <!-- Modern Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&family=Plus+Jakarta+Sans:wght@300;400;500;700&display=swap" rel="stylesheet">
+  
+  <!-- Three.js (Global Libraries - Fixes Bare Specifier ESM Error) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  
+  <!-- MediaPipe Classic Libraries (Highly Stable CDNs) -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+  <style>
+    :root {
+      --bg-gradient: radial-gradient(circle at 50% 50%, #0d091e 0%, #04020a 100%);
+      --glow-color: rgba(0, 255, 204, 0.4);
+      --theme-primary: #00ffcc;
+      --theme-secondary: #ff007f;
+      --glass-bg: rgba(15, 12, 28, 0.55);
+      --glass-border: rgba(255, 255, 255, 0.08);
+      --text-main: #f3f0ff;
+      --text-muted: #9d9aa8;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    body, html {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-gradient);
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      color: var(--text-main);
+    }
+
+    /* Background Canvas */
+    #canvas-3d {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+    }
+
+    /* Grid & Ambient Glow overlays */
+    .bg-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 2;
+      background: radial-gradient(circle at 10% 20%, rgba(138, 43, 226, 0.05) 0%, transparent 50%),
+                  radial-gradient(circle at 90% 80%, rgba(0, 255, 204, 0.05) 0%, transparent 50%);
+    }
+
+    /* Glassmorphic UI Containers */
+    .hud-element {
+      position: absolute;
+      z-index: 10;
+      background: var(--glass-bg);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--glass-border);
+      border-radius: 20px;
+      box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5);
+      transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .hud-element:hover {
+      border-color: rgba(255, 255, 255, 0.15);
+      box-shadow: 0 12px 40px 0 rgba(0, 0, 0, 0.6), 0 0 15px rgba(255, 255, 255, 0.02);
+    }
+
+    /* Left Control Panel */
+    .panel-left {
+      top: 24px;
+      left: 24px;
+      width: 320px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .brand {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .brand h1 {
+      font-family: 'Outfit', sans-serif;
+      font-weight: 800;
+      font-size: 26px;
+      letter-spacing: -0.5px;
+      background: linear-gradient(135deg, #fff 30%, var(--theme-primary) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      line-height: 1.1;
+    }
+
+    .brand p {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      color: var(--text-muted);
+      margin-top: 4px;
+      font-weight: 600;
+    }
+
+    .status-group {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 16px;
+      background: rgba(255, 255, 255, 0.03);
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.03);
+    }
+
+    .status-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+    }
+
+    .status-label {
+      color: var(--text-muted);
+    }
+
+    .status-value {
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .badge {
+      padding: 4px 10px;
+      border-radius: 20px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .badge-active {
+      background: rgba(0, 255, 204, 0.15);
+      color: var(--theme-primary);
+      border: 1px solid rgba(0, 255, 204, 0.3);
+      text-shadow: 0 0 8px rgba(0, 255, 204, 0.4);
+    }
+
+    .badge-inactive {
+      background: rgba(255, 0, 127, 0.15);
+      color: var(--theme-secondary);
+      border: 1px solid rgba(255, 0, 127, 0.3);
+    }
+
+    /* Right Configuration Panel */
+    .panel-right {
+      top: 24px;
+      right: 24px;
+      width: 360px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      max-height: calc(100vh - 48px);
+      overflow-y: auto;
+      scrollbar-width: none;
+    }
+
+    .panel-right::-webkit-scrollbar {
+      display: none;
+    }
+
+    .section-title {
+      font-family: 'Outfit', sans-serif;
+      font-size: 15px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: #fff;
+      border-left: 3px solid var(--theme-primary);
+      padding-left: 8px;
+      margin-bottom: 8px;
+    }
+
+    .btn-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    .btn-action {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      color: var(--text-main);
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      text-align: left;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .btn-action:hover {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.15);
+      transform: translateY(-1px);
+    }
+
+    .btn-action.active {
+      background: linear-gradient(135deg, rgba(0, 255, 204, 0.15) 0%, rgba(0, 128, 255, 0.15) 100%);
+      border-color: var(--theme-primary);
+      color: #fff;
+      font-weight: 700;
+      box-shadow: 0 0 10px rgba(0, 255, 204, 0.15);
+    }
+
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .control-item {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .control-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .slider-container {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 3px;
+      background: rgba(255, 255, 255, 0.1);
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--theme-primary);
+      box-shadow: 0 0 8px var(--theme-primary);
+      transition: transform 0.1s ease;
+    }
+
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.2);
+    }
+
+    /* Floating Camera Overlay */
+    .camera-container {
+      bottom: 24px;
+      right: 24px;
+      width: 220px;
+      height: 165px;
+      overflow: hidden;
+      cursor: grab;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #000;
+    }
+
+    .camera-container:active {
+      cursor: grabbing;
+    }
+
+    #webcam-canvas {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    /* Central Gesture HUD overlay */
+    .gesture-toast {
+      position: absolute;
+      top: 40px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      padding: 12px 24px;
+      border-radius: 30px;
+      font-family: 'Outfit', sans-serif;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(10, 8, 20, 0.7);
+      backdrop-filter: blur(15px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+      pointer-events: none;
+      transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+      opacity: 0;
+    }
+
+    .gesture-toast.visible {
+      opacity: 1;
+      top: 60px;
+    }
+
+    .gesture-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--theme-primary);
+      box-shadow: 0 0 8px var(--theme-primary);
+      animation: pulse 1.5s infinite;
+    }
+
+    /* Bottom Info Status bar */
+    .info-bar {
+      position: absolute;
+      bottom: 24px;
+      left: 24px;
+      width: calc(100% - 312px); /* spacing to not collide with camera container */
+      max-width: 650px;
+      padding: 14px 20px;
+      font-size: 11px;
+      color: var(--text-muted);
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .info-title {
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: #fff;
+      font-size: 11px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .gesture-legend {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px 16px;
+      margin-top: 4px;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .legend-key {
+      font-weight: 600;
+      color: var(--theme-primary);
+      background: rgba(0, 255, 204, 0.08);
+      padding: 2px 6px;
+      border-radius: 4px;
+      border: 1px solid rgba(0, 255, 204, 0.2);
+    }
+
+    /* Camera Permission Overlay */
+    .permission-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      background: rgba(4, 2, 9, 0.85);
+      backdrop-filter: blur(25px);
+      -webkit-backdrop-filter: blur(25px);
+      z-index: 100;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 40px;
+      text-align: center;
+      transition: all 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .permission-overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+      transform: scale(1.05);
+    }
+
+    .modal-card {
+      max-width: 500px;
+      background: rgba(18, 14, 34, 0.6);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 40px;
+      border-radius: 24px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 24px;
+    }
+
+    .modal-icon {
+      font-size: 50px;
+      animation: float 3s ease-in-out infinite;
+      color: var(--theme-primary);
+    }
+
+    .modal-card h2 {
+      font-family: 'Outfit', sans-serif;
+      font-weight: 800;
+      font-size: 28px;
+      background: linear-gradient(135deg, #fff 40%, var(--theme-primary) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .modal-card p {
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--text-muted);
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--theme-primary) 0%, #0088ff 100%);
+      border: none;
+      color: #04020a;
+      padding: 14px 32px;
+      border-radius: 30px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 4px 20px rgba(0, 255, 204, 0.3);
+      transition: all 0.3s ease;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+
+    .btn-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 24px rgba(0, 255, 204, 0.5);
+    }
+
+    .btn-secondary {
+      background: transparent;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      color: var(--text-main);
+      padding: 12px 28px;
+      border-radius: 30px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.3s ease;
+    }
+
+    .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.05);
+      border-color: rgba(255, 255, 255, 0.3);
+    }
+
+    /* Model Loading Indicator overlay inside HUD */
+    .model-loader {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px;
+      background: rgba(255, 255, 255, 0.02);
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      font-size: 12px;
+    }
+
+    .spinner {
+      width: 18px;
+      height: 18px;
+      border: 2px solid rgba(0, 255, 204, 0.1);
+      border-top-color: var(--theme-primary);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    /* Animations */
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(0, 255, 204, 0.4); }
+      70% { box-shadow: 0 0 0 8px rgba(0, 255, 204, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(0, 255, 204, 0); }
+    }
+    @keyframes float {
+      0% { transform: translateY(0px); }
+      50% { transform: translateY(-10px); }
+      100% { transform: translateY(0px); }
+    }
+
+    /* Hide element template */
+    .hidden-element {
+      display: none !important;
+    }
+
+    /* Responsive adjustments */
+    @media (max-width: 900px) {
+      .panel-right {
+        display: none;
+      }
+      .info-bar {
+        width: calc(100% - 48px);
+        max-width: none;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 3D Canvas Background -->
+  <canvas id="canvas-3d"></canvas>
+  <div class="bg-overlay"></div>
+
+  <!-- Central Gesture Toast -->
+  <div class="gesture-toast" id="gesture-toast">
+    <div class="gesture-dot"></div>
+    <span id="gesture-toast-text">Hand Detected</span>
+  </div>
+
+  <!-- Left Control HUD -->
+  <div class="hud-element panel-left">
+    <div class="brand">
+      <h1>AETHER</h1>
+      <p>Gesture Particle Engine</p>
+    </div>
+
+    <div class="status-group">
+      <div class="status-row">
+        <span class="status-label">Tracking Mode</span>
+        <span class="status-value" id="mode-val">
+          <span class="badge badge-inactive" id="mode-badge">Mouse</span>
+        </span>
+      </div>
+      <div class="status-row">
+        <span class="status-label">Hand Signal</span>
+        <span class="status-value" id="hand-val">
+          <span class="badge badge-inactive">None</span>
+        </span>
+      </div>
+      <div class="status-row">
+        <span class="status-label">Frame Rate</span>
+        <span class="status-value" id="fps-val">60 FPS</span>
+      </div>
+      <div class="status-row">
+        <span class="status-label">Interactive Target</span>
+        <span class="status-value" id="target-coords">0.0, 0.0</span>
+      </div>
+    </div>
+
+    <!-- Async model loading state -->
+    <div class="model-loader hidden-element" id="ai-loading-indicator">
+      <div class="spinner"></div>
+      <span id="ai-loader-text">Loading Hand Tracking Engine...</span>
+    </div>
+
+    <div style="font-size: 11px; color: var(--text-muted); line-height: 1.4;">
+      <span style="color: #fff; font-weight: 600;">Left-Click & Drag</span> to orbit camera. <br>
+      <span style="color: #fff; font-weight: 600;">Scroll</span> to zoom in/out.
+    </div>
+  </div>
+
+  <!-- Right Configuration HUD -->
+  <div class="hud-element panel-right">
+    <div>
+      <div class="section-title">Active Template</div>
+      <div class="btn-grid" id="shape-grid">
+        <button class="btn-action active" data-shape="galaxy">Galaxy</button>
+        <button class="btn-action" data-shape="heart">Heart</button>
+        <button class="btn-action" data-shape="flower">Flower</button>
+        <button class="btn-action" data-shape="saturn">Saturn</button>
+        <button class="btn-action" data-shape="dna">DNA Helix</button>
+        <button class="btn-action" data-shape="fireworks">Starbursts</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-title">Color Palette</div>
+      <div class="btn-grid" id="theme-grid">
+        <button class="btn-action active" data-theme="cyberpunk">Cyberpunk</button>
+        <button class="btn-action" data-theme="aurora">Aurora</button>
+        <button class="btn-action" data-theme="fire">Solar Fire</button>
+        <button class="btn-action" data-theme="cosmic">Cosmic Nebula</button>
+        <button class="btn-action" data-theme="matrix">The Matrix</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-title">Engine Variables</div>
+      <div class="control-group">
+        <div class="control-item">
+          <div class="control-header">
+            <span>Particle Size</span>
+            <span id="slider-size-val">0.12</span>
+          </div>
+          <div class="slider-container">
+            <input type="range" id="slider-size" min="0.04" max="0.35" step="0.01" value="0.12">
+          </div>
+        </div>
+
+        <div class="control-item">
+          <div class="control-header">
+            <span>Morph Speed</span>
+            <span id="slider-morph-val">0.05</span>
+          </div>
+          <div class="slider-container">
+            <input type="range" id="slider-morph" min="0.01" max="0.15" step="0.005" value="0.05">
+          </div>
+        </div>
+
+        <div class="control-item">
+          <div class="control-header">
+            <span>Rotation Speed</span>
+            <span id="slider-rot-val">0.4x</span>
+          </div>
+          <div class="slider-container">
+            <input type="range" id="slider-rot" min="0" max="2.0" step="0.1" value="0.4">
+          </div>
+        </div>
+
+        <div class="control-item">
+          <div class="control-header">
+            <span>Force Intensity</span>
+            <span id="slider-force-val">1.0</span>
+          </div>
+          <div class="slider-container">
+            <input type="range" id="slider-force" min="0.2" max="3.0" step="0.1" value="1.0">
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display: flex; gap: 8px;">
+      <button class="btn-action" id="btn-camera-toggle" style="flex: 1; text-align: center; justify-content: center; border-color: rgba(255,255,255,0.1);">
+        Enable Tracking
+      </button>
+      <button class="btn-action" id="btn-burst" style="flex: 1; text-align: center; justify-content: center; background: rgba(0,255,204,0.1); border-color: rgba(0,255,204,0.2);">
+        Trigger Firework
+      </button>
+    </div>
+  </div>
+
+  <!-- Bottom Info Panel -->
+  <div class="hud-element info-bar">
+    <div class="info-title">
+      <span class="legend-key">Ctrl</span> Gestures Reference
+    </div>
+    <div class="gesture-legend">
+      <div class="legend-item">
+        <span class="legend-key">Open Palm</span>
+        <span>Repel / Blow out</span>
+      </div>
+      <div class="legend-item">
+        <span class="legend-key">Closed Fist</span>
+        <span>Attract / Black Hole</span>
+      </div>
+      <div class="legend-item">
+        <span class="legend-key">Victory (2)</span>
+        <span>Next Shape (Morph)</span>
+      </div>
+      <div class="legend-item">
+        <span class="legend-key">Pointing Up</span>
+        <span>Next Color Theme</span>
+      </div>
+      <div class="legend-item">
+        <span class="legend-key">Thumbs Up</span>
+        <span>Double Spin Speed</span>
+      </div>
+      <div class="legend-item">
+        <span class="legend-key">I Love You</span>
+        <span>Vortex Gravity</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Picture-in-Picture Webcam Overlay -->
+  <div class="hud-element camera-container" id="camera-overlay">
+    <canvas id="webcam-canvas"></canvas>
+    <!-- Hidden but active video element feeds the model (absolute/opacity 0 instead of display:none) -->
+    <video id="webcam" style="position:absolute; width:1px; height:1px; opacity:0; pointer-events:none;" autoplay playsinline></video>
+  </div>
+
+  <!-- Camera Permission Overlay (Launches first) -->
+  <div class="permission-overlay" id="permission-overlay">
+    <div class="modal-card">
+      <div class="modal-icon">🌌</div>
+      <h2>AETHER PARTICLES</h2>
+      <p>
+        Experience a 3D fluid particle matrix controlled in real-time by your hands. 
+        Allow camera access to enable AI hand-gesture tracking, or click Skip to interact using your mouse.
+      </p>
+      <button class="btn-primary" id="btn-allow-camera">Allow Camera & Start AI</button>
+      <button class="btn-secondary" id="btn-skip-camera">Use Mouse Interaction</button>
+      <div style="font-size: 11px; color: var(--text-muted); margin-top: 8px;">
+        Webcam stream is processed entirely locally on your device using TensorFlow / MediaPipe. No data is sent over the internet.
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN SCRIPT (Standard Javascript - Resolves ESM Errors) -->
+  <script>
+    // Access global libraries
+    const THREE = window.THREE;
+    const OrbitControls = THREE.OrbitControls;
+
+    // Application state
+    const STATE = {
+      N: 15000,
+      activeShape: 'galaxy',
+      activeTheme: 'cyberpunk',
+      particleSize: 0.12,
+      morphSpeed: 0.05,
+      colorMorphSpeed: 0.08,
+      rotationBaseSpeed: 0.4,
+      rotationSpeed: 0.4,
+      forceIntensity: 1.0,
+      
+      // Interaction state
+      interActive: false,
+      inter3D: new THREE.Vector3(0, 0, 0),
+      currentGesture: 'None',
+      
+      // Tracking
+      trackingMode: 'mouse', // 'camera' or 'mouse'
+      modelLoaded: false,
+      cameraActive: false,
+      lastLandmarks: null // Stores raw landmarks for separate canvas render thread
+    };
+
+    // DOM References
+    const canvas3D = document.getElementById('canvas-3d');
+    const webcamVideo = document.getElementById('webcam');
+    const webcamCanvas = document.getElementById('webcam-canvas');
+    const webcamCanvasCtx = webcamCanvas.getContext('2d');
+    const cameraOverlay = document.getElementById('camera-overlay');
+    const gestureToast = document.getElementById('gesture-toast');
+    const gestureToastText = document.getElementById('gesture-toast-text');
+    
+    // HUD Indicators
+    const modeBadge = document.getElementById('mode-badge');
+    const handVal = document.getElementById('hand-val');
+    const fpsVal = document.getElementById('fps-val');
+    const targetCoords = document.getElementById('target-coords');
+    const aiLoadingIndicator = document.getElementById('ai-loading-indicator');
+    const aiLoaderText = document.getElementById('ai-loader-text');
+    
+    // Sliders
+    const sliderSize = document.getElementById('slider-size');
+    const sliderSizeVal = document.getElementById('slider-size-val');
+    const sliderMorph = document.getElementById('slider-morph');
+    const sliderMorphVal = document.getElementById('slider-morph-val');
+    const sliderRot = document.getElementById('slider-rot');
+    const sliderRotVal = document.getElementById('slider-rot-val');
+    const sliderForce = document.getElementById('slider-force');
+    const sliderForceVal = document.getElementById('slider-force-val');
+
+    // Controls
+    const shapeGrid = document.getElementById('shape-grid');
+    const themeGrid = document.getElementById('theme-grid');
+    const btnCameraToggle = document.getElementById('btn-camera-toggle');
+    const btnBurst = document.getElementById('btn-burst');
+    
+    // Overlays
+    const permissionOverlay = document.getElementById('permission-overlay');
+    const btnAllowCamera = document.getElementById('btn-allow-camera');
+    const btnSkipCamera = document.getElementById('btn-skip-camera');
+
+    // Global variables for AI hand-tracking
+    let handsModelInstance = null;
+    let cameraHelperInstance = null;
+    let gestureDebounceTimer = 0;
+
+    // Three.js instances
+    let scene, camera, renderer, controls;
+    let particlesPoints;
+    let currentPos, targetPos, velocities, currentColor, targetColor, noiseOffsets, particleLife;
+    let trackerMesh; // Visual tracker sphere in 3D
+
+    // Coordinate mapping helper boundaries
+    const widthRange = 16.0;
+    const heightRange = 12.0;
+
+    // Connectors array for drawing the hand skeleton overlay
+    const skeletonConnections = [
+      [0, 1], [1, 2], [2, 3], [3, 4], // Thumb
+      [0, 5], [5, 6], [6, 7], [7, 8], // Index
+      [0, 9], [9, 10], [10, 11], [11, 12], // Middle
+      [0, 13], [13, 14], [14, 15], [15, 16], // Ring
+      [0, 17], [17, 18], [18, 19], [19, 20], // Pinky
+      [5, 9], [9, 13], [13, 17], [0, 5], [0, 17] // Palm
+    ];
+
+    // LERP math helper
+    function lerp(start, end, amt) {
+      return (1 - amt) * start + amt * end;
+    }
+
+    // Generate glowing point texture programmatically
+    function createCircleTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 64;
+      canvas.height = 64;
+      const ctx = canvas.getContext('2d');
+      
+      const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gradient.addColorStop(0, 'rgba(255, 255, 255, 1.0)');
+      gradient.addColorStop(0.15, 'rgba(255, 255, 255, 0.9)');
+      gradient.addColorStop(0.4, 'rgba(0, 255, 204, 0.4)');
+      gradient.addColorStop(0.7, 'rgba(128, 0, 255, 0.08)');
+      gradient.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+      
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, 64, 64);
+      
+      const texture = new THREE.CanvasTexture(canvas);
+      return texture;
+    }
+
+    // Shapes position generator functions
+    function generatePositions(shapeName) {
+      const arr = new Float32Array(STATE.N * 3);
+      
+      if (shapeName === 'galaxy') {
+        const numArms = 3;
+        const armAngle = (2 * Math.PI) / numArms;
+        for (let i = 0; i < STATE.N; i++) {
+          const i3 = i * 3;
+          const r = Math.pow(Math.random(), 1.5) * 8.0 + 0.5;
+          const arm = i % numArms;
+          const angle = r * 0.55 + arm * armAngle + (Math.random() - 0.5) * 0.35;
+          const heightFactor = Math.exp(-r / 3.2) * 0.9;
+          const y = (Math.random() - 0.5) * 1.6 * heightFactor;
+          
+          arr[i3] = r * Math.cos(angle);
+          arr[i3+1] = y;
+          arr[i3+2] = r * Math.sin(angle);
+        }
+      } 
+      else if (shapeName === 'heart') {
+        for (let i = 0; i < STATE.N; i++) {
+          const i3 = i * 3;
+          const t = Math.PI * (2 * (i / STATE.N) - 1.0);
+          
+          const x = 16 * Math.sin(t) ** 3;
+          const y = 13 * Math.cos(t) - 5 * Math.cos(2*t) - 2 * Math.cos(3*t) - Math.cos(4*t);
+          const z = (Math.random() - 0.5) * 6.5 * (1.0 - Math.abs(t) / Math.PI);
+          
+          const scale = 0.28;
+          arr[i3] = x * scale;
+          arr[i3+1] = y * scale - 0.5;
+          arr[i3+2] = z * scale;
+        }
+      } 
+      else if (shapeName === 'flower') {
+        const petals = 6;
+        for (let i = 0; i < STATE.N; i++) {
+          const i3 = i * 3;
+          const theta = Math.sqrt(i) * 0.5;
+          const rMax = 1.3 + 4.8 * Math.sqrt(Math.random());
+          const r = rMax * (1.0 + 0.28 * Math.sin(petals * theta));
+          const y = (rMax * rMax) * 0.12 - 1.2 + (Math.random() - 0.5) * 0.15;
+          
+          arr[i3] = r * Math.cos(theta);
+          arr[i3+1] = y;
+          arr[i3+2] = r * Math.sin(theta);
+        }
+      } 
+      else if (shapeName === 'saturn') {
+        const half = Math.floor(STATE.N / 2);
+        for (let i = 0; i < STATE.N; i++) {
+          const i3 = i * 3;
+          if (i < half) {
+            const u = Math.random();
+            const v = Math.random();
+            const theta = u * 2.0 * Math.PI;
+            const phi = Math.acos(2.0 * v - 1.0);
+            const r = 2.0 * Math.pow(Math.random(), 0.6);
+            
+            arr[i3] = r * Math.sin(phi) * Math.cos(theta);
+            arr[i3+1] = r * Math.sin(phi) * Math.sin(theta);
+            arr[i3+2] = r * Math.cos(phi);
+          } else {
+            const theta = Math.random() * Math.PI * 2;
+            const r = 3.6 + Math.random() * 2.4;
+            const tilt = Math.PI / 5.5;
+            
+            const rx = r * Math.cos(theta);
+            const rz = r * Math.sin(theta);
+            const ry = (Math.random() - 0.5) * 0.12;
+            
+            arr[i3] = rx;
+            arr[i3+1] = ry * Math.cos(tilt) - rz * Math.sin(tilt);
+            arr[i3+2] = ry * Math.sin(tilt) + rz * Math.cos(tilt);
+          }
+        }
+      } 
+      else if (shapeName === 'dna') {
+        for (let i = 0; i < STATE.N; i++) {
+          const i3 = i * 3;
+          const pType = i % 10;
+          
+          if (pType < 8) {
+            const strand = i % 2;
+            const t = (i / STATE.N) * 5.0 * Math.PI;
+            const height = (i / STATE.N) * 11.0 - 5.5;
+            const radius = 2.4;
+            const angle = t + (strand * Math.PI);
+            
+            arr[i3] = radius * Math.cos(angle) + (Math.random() - 0.5) * 0.12;
+            arr[i3+1] = height;
+            arr[i3+2] = radius * Math.sin(angle) + (Math.random() - 0.5) * 0.12;
+          } else {
+            const t = Math.random() * 5.0 * Math.PI;
+            const height = (t / (5.0 * Math.PI)) * 11.0 - 5.5;
+            const radius = 2.4;
+            const pct = Math.random() * 2.0 - 1.0;
+            
+            arr[i3] = radius * Math.cos(t) * pct + (Math.random() - 0.5) * 0.06;
+            arr[i3+1] = height + (Math.random() - 0.5) * 0.05;
+            arr[i3+2] = radius * Math.sin(t) * pct + (Math.random() - 0.5) * 0.06;
+          }
+        }
+      } 
+      else if (shapeName === 'fireworks') {
+        const centers = [
+          { x: -3.8, y: 2.2, z: -1.2, r: 2.3 },
+          { x: 3.8, y: 1.8, z: -1.8, r: 2.1 },
+          { x: 0.0, y: -2.2, z: -2.8, r: 2.8 },
+          { x: -2.2, y: -2.2, z: 1.2, r: 1.9 },
+          { x: 2.2, y: -2.6, z: 2.2, r: 2.2 },
+          { x: 0.0, y: 3.2, z: 0.8, r: 2.6 }
+        ];
+        
+        for (let i = 0; i < STATE.N; i++) {
+          const i3 = i * 3;
+          const c = centers[i % centers.length];
+          const u = Math.random();
+          const v = Math.random();
+          const theta = u * 2.0 * Math.PI;
+          const phi = Math.acos(2.0 * v - 1.0);
+          
+          const shell = (i % 3) + 1;
+          const r = (c.r * 0.42 * shell) + (Math.random() - 0.5) * 0.12;
+          
+          arr[i3] = c.x + r * Math.sin(phi) * Math.cos(theta);
+          arr[i3+1] = c.y + r * Math.sin(phi) * Math.sin(theta);
+          arr[i3+2] = c.z + r * Math.cos(phi);
+        }
+      }
+      return arr;
+    }
+
+    function generateColorsForShape(shapeName, themeName, positions) {
+      const arr = new Float32Array(STATE.N * 3);
+      
+      for (let i = 0; i < STATE.N; i++) {
+        const i3 = i * 3;
+        const x = positions[i3];
+        const y = positions[i3+1];
+        const z = positions[i3+2];
+        const dist = Math.sqrt(x*x + y*y + z*z);
+        
+        let r = 0, g = 0, b = 0;
+
+        if (themeName === 'cyberpunk') {
+          if (shapeName === 'galaxy') {
+            const factor = Math.min(1.0, dist / 8.0);
+            r = lerp(0.8, 1.0, factor);
+            g = lerp(0.9, 0.0, factor);
+            b = lerp(1.0, 0.5, factor);
+            if (factor > 0.4) {
+              if (i % 2 === 0) { r = 1.0; g = 0.0; b = 0.5; }
+              else { r = 0.0; g = 1.0; b = 1.0; }
+            }
+          } else if (shapeName === 'heart') {
+            const factor = Math.min(1.0, dist / 4.0);
+            r = lerp(0.95, 1.0, factor);
+            g = lerp(0.0, 0.0, factor);
+            b = lerp(0.2, 0.4, factor);
+            if (factor > 0.7) {
+              r = 0.0; g = 1.0; b = 1.0;
+            }
+          } else if (shapeName === 'dna') {
+            if (i % 10 >= 8) {
+              r = 0.55; g = 0.0; b = 0.9;
+            } else {
+              if (i % 2 === 0) { r = 1.0; g = 0.0; b = 0.5; }
+              else { r = 0.0; g = 1.0; b = 1.0; }
+            }
+          } else if (shapeName === 'saturn') {
+            const half = Math.floor(STATE.N / 2);
+            if (i < half) {
+              r = 0.95; g = 0.0; b = 0.55;
+            } else {
+              r = 0.0; g = 1.0; b = 1.0;
+            }
+          } else {
+            const p = i % 3;
+            if (p === 0) { r = 1.0; g = 0.0; b = 0.5; }
+            else if (p === 1) { r = 0.0; g = 1.0; b = 1.0; }
+            else { r = 0.6; g = 0.0; b = 1.0; }
+          }
+        } 
+        else if (themeName === 'aurora') {
+          if (shapeName === 'galaxy') {
+            const factor = Math.min(1.0, dist / 8.0);
+            r = lerp(0.0, 0.6, factor);
+            g = lerp(1.0, 0.0, factor);
+            b = lerp(0.5, 1.0, factor);
+            if (factor > 0.45) {
+              if (i % 3 === 0) { r = 0.0; g = 1.0; b = 0.53; }
+              else if (i % 3 === 1) { r = 0.37; g = 0.93; b = 1.0; }
+              else { r = 0.63; g = 0.0; b = 1.0; }
+            }
+          } else if (shapeName === 'heart') {
+            const factor = Math.min(1.0, dist / 4.0);
+            r = lerp(0.63, 0.0, factor);
+            g = lerp(0.0, 1.0, factor);
+            b = lerp(1.0, 0.5, factor);
+          } else if (shapeName === 'dna') {
+            if (i % 10 >= 8) {
+              r = 0.4; g = 0.9; b = 1.0;
+            } else {
+              if (i % 2 === 0) { r = 0.0; g = 1.0; b = 0.53; }
+              else { r = 0.63; g = 0.0; b = 1.0; }
+            }
+          } else if (shapeName === 'saturn') {
+            const half = Math.floor(STATE.N / 2);
+            if (i < half) {
+              r = 0.63; g = 0.0; b = 1.0;
+            } else {
+              r = 0.0; g = 1.0; b = 0.53;
+            }
+          } else {
+            if (i % 2 === 0) { r = 0.0; g = 1.0; b = 0.53; }
+            else { r = 0.63; g = 0.0; b = 1.0; }
+          }
+        } 
+        else if (themeName === 'fire') {
+          const factor = Math.min(1.0, dist / 8.0);
+          r = 1.0;
+          g = lerp(0.85, 0.1, factor);
+          b = 0.0;
+          
+          if (shapeName === 'dna' && i % 10 >= 8) {
+            r = 1.0; g = 0.95; b = 0.8;
+          } else if (i % 3 === 0) {
+            r = 1.0; g = 0.15; b = 0.0;
+          } else if (i % 3 === 1) {
+            r = 1.0; g = 0.55; b = 0.0;
+          } else {
+            r = 1.0; g = 0.85; b = 0.0;
+          }
+        } 
+        else if (themeName === 'cosmic') {
+          if (shapeName === 'galaxy') {
+            const factor = Math.min(1.0, dist / 8.0);
+            r = lerp(1.0, 0.15, factor);
+            g = lerp(0.95, 0.25, factor);
+            b = lerp(0.8, 1.0, factor);
+            if (factor > 0.3) {
+              if (i % 3 === 0) { r = 0.92; g = 0.0; b = 0.55; }
+              else if (i % 3 === 1) { r = 0.1; g = 0.5; b = 1.0; }
+              else { r = 0.35; g = 0.1; b = 0.75; }
+            }
+          } else if (shapeName === 'saturn') {
+            const half = Math.floor(STATE.N / 2);
+            if (i < half) {
+              r = 0.1; g = 0.5; b = 1.0;
+            } else {
+              r = 0.92; g = 0.0; b = 0.55;
+            }
+          } else {
+            if (i % 3 === 0) { r = 0.92; g = 0.0; b = 0.55; }
+            else if (i % 3 === 1) { r = 0.1; g = 0.5; b = 1.0; }
+            else { r = 0.35; g = 0.16; b = 0.58; }
+          }
+        } 
+        else if (themeName === 'matrix') {
+          if (i % 15 === 0) {
+            r = 0.85; g = 1.0; b = 0.85;
+          } else if (i % 2 === 0) {
+            r = 0.0; g = 1.0; b = 0.0;
+          } else {
+            r = 0.0; g = 0.52; b = 0.08;
+          }
+        }
+
+        const brightness = 0.78 + Math.random() * 0.44;
+        arr[i3] = Math.min(1.0, r * brightness);
+        arr[i3+1] = Math.min(1.0, g * brightness);
+        arr[i3+2] = Math.min(1.0, b * brightness);
+      }
+      return arr;
+    }
+
+    function triggerDynamicBurst(x, y, z) {
+      const burstSize = 1200;
+      const startIndex = Math.floor(Math.random() * (STATE.N - burstSize));
+      
+      for (let k = 0; k < burstSize; k++) {
+        const i = startIndex + k;
+        const i3 = i * 3;
+        
+        particleLife[i] = 1.0;
+        
+        const theta = Math.random() * 2.0 * Math.PI;
+        const phi = Math.acos(2.0 * Math.random() - 1.0);
+        const speed = 0.1 + Math.random() * 0.28 * STATE.forceIntensity;
+        
+        velocities[i3] = speed * Math.sin(phi) * Math.cos(theta);
+        velocities[i3+1] = speed * Math.sin(phi) * Math.sin(theta) + 0.05;
+        velocities[i3+2] = speed * Math.cos(phi);
+        
+        currentPos[i3] = x + (Math.random() - 0.5) * 0.1;
+        currentPos[i3+1] = y + (Math.random() - 0.5) * 0.1;
+        currentPos[i3+2] = z + (Math.random() - 0.5) * 0.1;
+      }
+    }
+
+    function initGraphics() {
+      scene = new THREE.Scene();
+      scene.fog = new THREE.FogExp2(0x04020a, 0.012);
+
+      camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);
+      camera.position.set(0, 0, 11);
+
+      renderer = new THREE.WebGLRenderer({
+        canvas: canvas3D,
+        antialias: true,
+        alpha: false,
+        powerPreference: "high-performance"
+      });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+
+      controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.05;
+      controls.maxDistance = 25;
+      controls.minDistance = 3;
+
+      currentPos = new Float32Array(STATE.N * 3);
+      targetPos = new Float32Array(STATE.N * 3);
+      velocities = new Float32Array(STATE.N * 3);
+      currentColor = new Float32Array(STATE.N * 3);
+      targetColor = new Float32Array(STATE.N * 3);
+      noiseOffsets = new Float32Array(STATE.N);
+      particleLife = new Float32Array(STATE.N);
+
+      const defaultPositions = generatePositions(STATE.activeShape);
+      const defaultColors = generateColorsForShape(STATE.activeShape, STATE.activeTheme, defaultPositions);
+
+      for (let i = 0; i < STATE.N; i++) {
+        const i3 = i * 3;
+        
+        currentPos[i3] = (Math.random() - 0.5) * 30.0;
+        currentPos[i3+1] = (Math.random() - 0.5) * 30.0;
+        currentPos[i3+2] = (Math.random() - 0.5) * 30.0;
+
+        targetPos[i3] = defaultPositions[i3];
+        targetPos[i3+1] = defaultPositions[i3+1];
+        targetPos[i3+2] = defaultPositions[i3+2];
+
+        currentColor[i3] = defaultColors[i3];
+        currentColor[i3+1] = defaultColors[i3+1];
+        currentColor[i3+2] = defaultColors[i3+2];
+
+        targetColor[i3] = defaultColors[i3];
+        targetColor[i3+1] = defaultColors[i3+1];
+        targetColor[i3+2] = defaultColors[i3+2];
+
+        noiseOffsets[i] = Math.random() * Math.PI * 2;
+        
+        velocities[i3] = 0;
+        velocities[i3+1] = 0;
+        velocities[i3+2] = 0;
+      }
+
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(currentPos, 3));
+      geometry.setAttribute('color', new THREE.BufferAttribute(currentColor, 3));
+
+      const pointMaterial = new THREE.PointsMaterial({
+        size: STATE.particleSize,
+        map: createCircleTexture(),
+        vertexColors: true,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending
+      });
+
+      particlesPoints = new THREE.Points(geometry, pointMaterial);
+      scene.add(particlesPoints);
+
+      const trackerGeo = new THREE.SphereGeometry(0.3, 16, 16);
+      const trackerMat = new THREE.MeshBasicMaterial({
+        color: 0x00ffcc,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.0
+      });
+      trackerMesh = new THREE.Mesh(trackerGeo, trackerMat);
+      scene.add(trackerMesh);
+
+      const pointLight = new THREE.PointLight(0x00ffcc, 0, 8);
+      trackerMesh.add(pointLight);
+
+      window.addEventListener('mousemove', onMouseMove);
+      window.addEventListener('resize', onWindowResize);
+    }
+
+    function onWindowResize() {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    function onMouseMove(event) {
+      if (STATE.trackingMode === 'mouse') {
+        STATE.interActive = true;
+        
+        const mx = (event.clientX / window.innerWidth) * 2 - 1;
+        const my = -(event.clientY / window.innerHeight) * 2 + 1;
+        
+        const vec = new THREE.Vector3(mx, my, 0.5);
+        vec.unproject(camera);
+        const dir = vec.sub(camera.position).normalize();
+        const distance = -camera.position.z / dir.z;
+        const pos3D = camera.position.clone().add(dir.multiplyScalar(distance));
+        
+        STATE.inter3D.copy(pos3D);
+        targetCoords.textContent = `${STATE.inter3D.x.toFixed(1)}, ${STATE.inter3D.y.toFixed(1)}`;
+      }
+    }
+
+    function transitionToShape(shapeName) {
+      STATE.activeShape = shapeName;
+      
+      const newPositions = generatePositions(shapeName);
+      const newColors = generateColorsForShape(shapeName, STATE.activeTheme, newPositions);
+      
+      for (let i = 0; i < STATE.N; i++) {
+        const i3 = i * 3;
+        targetPos[i3] = newPositions[i3];
+        targetPos[i3+1] = newPositions[i3+1];
+        targetPos[i3+2] = newPositions[i3+2];
+
+        targetColor[i3] = newColors[i3];
+        targetColor[i3+1] = newColors[i3+1];
+        targetColor[i3+2] = newColors[i3+2];
+      }
+      
+      document.querySelectorAll('#shape-grid button').forEach(btn => {
+        if (btn.getAttribute('data-shape') === shapeName) {
+          btn.classList.add('active');
+        } else {
+          btn.classList.remove('active');
+        }
+      });
+    }
+
+    function transitionToTheme(themeName) {
+      STATE.activeTheme = themeName;
+      
+      const currentTargetPositions = new Float32Array(STATE.N * 3);
+      for(let i=0; i<STATE.N*3; i++) {
+        currentTargetPositions[i] = targetPos[i];
+      }
+      
+      const newColors = generateColorsForShape(STATE.activeShape, themeName, currentTargetPositions);
+      
+      for (let i = 0; i < STATE.N; i++) {
+        const i3 = i * 3;
+        targetColor[i3] = newColors[i3];
+        targetColor[i3+1] = newColors[i3+1];
+        targetColor[i3+2] = newColors[i3+2];
+      }
+
+      let primaryGlow = 'rgba(0, 255, 204, 0.4)';
+      let prim = '#00ffcc';
+      let sec = '#ff007f';
+      
+      if (themeName === 'cyberpunk') {
+        prim = '#00ffcc'; sec = '#ff007f';
+        primaryGlow = 'rgba(0, 255, 204, 0.4)';
+      } else if (themeName === 'aurora') {
+        prim = '#00ff87'; sec = '#a200ff';
+        primaryGlow = 'rgba(0, 255, 135, 0.4)';
+      } else if (themeName === 'fire') {
+        prim = '#ffa000'; sec = '#ff2200';
+        primaryGlow = 'rgba(255, 160, 0, 0.4)';
+      } else if (themeName === 'cosmic') {
+        prim = '#ec008c'; sec = '#0099ff';
+        primaryGlow = 'rgba(236, 0, 140, 0.4)';
+      } else if (themeName === 'matrix') {
+        prim = '#00ff00'; sec = '#005500';
+        primaryGlow = 'rgba(0, 255, 0, 0.4)';
+      }
+
+      document.documentElement.style.setProperty('--theme-primary', prim);
+      document.documentElement.style.setProperty('--theme-secondary', sec);
+      document.documentElement.style.setProperty('--glow-color', primaryGlow);
+      
+      if (trackerMesh) {
+        trackerMesh.material.color.setHex(parseInt(prim.replace('#', '0x')));
+        trackerMesh.children[0].color.setHex(parseInt(prim.replace('#', '0x')));
+      }
+
+      document.querySelectorAll('#theme-grid button').forEach(btn => {
+        if (btn.getAttribute('data-theme') === themeName) {
+          btn.classList.add('active');
+        } else {
+          btn.classList.remove('active');
+        }
+      });
+    }
+
+    function detectGesture(lm) {
+      const dist = (p1, p2) => Math.sqrt((p1.x - p2.x)**2 + (p1.y - p2.y)**2 + (p1.z - p2.z)**2);
+      const wrist = lm[0];
+      
+      const thumbExtended = dist(wrist, lm[4]) > dist(wrist, lm[2]);
+      const indexExtended = dist(wrist, lm[8]) > dist(wrist, lm[5]);
+      const middleExtended = dist(wrist, lm[12]) > dist(wrist, lm[9]);
+      const ringExtended = dist(wrist, lm[16]) > dist(wrist, lm[13]);
+      const pinkyExtended = dist(wrist, lm[20]) > dist(wrist, lm[17]);
+      
+      const numExtended = (indexExtended ? 1 : 0) + (middleExtended ? 1 : 0) + (ringExtended ? 1 : 0) + (pinkyExtended ? 1 : 0);
+
+      if (numExtended === 0) {
+        return 'Closed_Fist';
+      }
+      
+      if (thumbExtended && indexExtended && middleExtended && ringExtended && pinkyExtended) {
+        return 'Open_Palm';
+      }
+      
+      if (!ringExtended && !pinkyExtended && indexExtended && middleExtended) {
+        return 'Victory';
+      }
+      
+      if (!middleExtended && !ringExtended && !pinkyExtended && indexExtended) {
+        return 'Pointing_Up';
+      }
+
+      if (thumbExtended && indexExtended && !middleExtended && !ringExtended && pinkyExtended) {
+        return 'ILoveYou';
+      }
+
+      if (thumbExtended && numExtended === 0) {
+        if (lm[4].y < lm[0].y) {
+          return 'Thumbs_Up';
+        } else {
+          return 'Thumbs_Down';
+        }
+      }
+
+      return 'None';
+    }
+
+    async function initCameraTracking() {
+      aiLoadingIndicator.classList.remove('hidden-element');
+      aiLoaderText.textContent = "Connecting to Camera Stream...";
+      
+      try {
+        if (!handsModelInstance) {
+          handsModelInstance = new window.Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+          });
+          
+          handsModelInstance.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.55,
+            minTrackingConfidence: 0.55
+          });
+          
+          handsModelInstance.onResults(onHandResults);
+        }
+
+        cameraHelperInstance = new window.Camera(webcamVideo, {
+          onFrame: async () => {
+            if (STATE.cameraActive && handsModelInstance) {
+              await handsModelInstance.send({ image: webcamVideo });
+            }
+          },
+          width: 640,
+          height: 480
+        });
+
+        // This resolves when the stream starts playing
+        await cameraHelperInstance.start();
+
+        // Immediately configure state and hide modal overlay
+        STATE.modelLoaded = true;
+        STATE.cameraActive = true;
+        STATE.trackingMode = 'camera';
+        
+        modeBadge.textContent = "AI GESTURE";
+        modeBadge.className = "badge badge-active";
+        btnCameraToggle.textContent = "Disable Tracking";
+        aiLoadingIndicator.classList.add('hidden-element');
+        permissionOverlay.classList.add('hidden');
+        cameraOverlay.style.border = "1px solid var(--theme-primary)";
+
+      } catch (err) {
+        console.error("Camera access failed or MediaPipe blocked:", err);
+        aiLoaderText.textContent = "Camera Blocked. Starting Mouse Mode...";
+        setTimeout(() => {
+          aiLoadingIndicator.classList.add('hidden-element');
+          permissionOverlay.classList.add('hidden');
+          setupMouseFallback();
+        }, 1800);
+      }
+    }
+
+    // Decoupled drawing thread for PiP canvas feed
+    function drawWebcamCanvas() {
+      if (!STATE.cameraActive) return;
+
+      // Dynamically match canvas dimensions to actual camera stream resolution
+      if (webcamVideo.videoWidth && webcamCanvas.width !== webcamVideo.videoWidth) {
+        webcamCanvas.width = webcamVideo.videoWidth;
+        webcamCanvas.height = webcamVideo.videoHeight;
+      }
+
+      webcamCanvasCtx.save();
+      webcamCanvasCtx.clearRect(0, 0, webcamCanvas.width, webcamCanvas.height);
+      
+      // Mirror the feed
+      webcamCanvasCtx.translate(webcamCanvas.width, 0);
+      webcamCanvasCtx.scale(-1, 1);
+      webcamCanvasCtx.drawImage(webcamVideo, 0, 0, webcamCanvas.width, webcamCanvas.height);
+      
+      // Draw hand skeleton lines if hand is tracked
+      if (STATE.lastLandmarks && STATE.lastLandmarks.length > 0) {
+        const landmarks = STATE.lastLandmarks[0];
+        
+        webcamCanvasCtx.strokeStyle = 'rgba(0, 255, 204, 0.8)';
+        webcamCanvasCtx.lineWidth = 3;
+        webcamCanvasCtx.shadowBlur = 4;
+        webcamCanvasCtx.shadowColor = 'rgba(0, 255, 204, 0.8)';
+        
+        for (const [start, end] of skeletonConnections) {
+          const pt1 = landmarks[start];
+          const pt2 = landmarks[end];
+          if (pt1 && pt2) {
+            webcamCanvasCtx.beginPath();
+            webcamCanvasCtx.moveTo(pt1.x * webcamCanvas.width, pt1.y * webcamCanvas.height);
+            webcamCanvasCtx.lineTo(pt2.x * webcamCanvas.width, pt2.y * webcamCanvas.height);
+            webcamCanvasCtx.stroke();
+          }
+        }
+
+        // Draw joint nodes
+        webcamCanvasCtx.fillStyle = '#ff007f';
+        webcamCanvasCtx.shadowBlur = 3;
+        webcamCanvasCtx.shadowColor = '#ff007f';
+        for (const lm of landmarks) {
+          webcamCanvasCtx.beginPath();
+          webcamCanvasCtx.arc(lm.x * webcamCanvas.width, lm.y * webcamCanvas.height, 4, 0, 2 * Math.PI);
+          webcamCanvasCtx.fill();
+        }
+      }
+
+      webcamCanvasCtx.restore();
+    }
+
+    function onHandResults(results) {
+      if (!STATE.cameraActive) return;
+
+      // Capture landmarks and save to STATE for the animation render thread
+      if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+        STATE.lastLandmarks = results.multiHandLandmarks;
+        STATE.interActive = true;
+        handVal.innerHTML = `<span class="badge badge-active">TRACKED</span>`;
+
+        const landmarks = results.multiHandLandmarks[0];
+        
+        const trackingPoint = landmarks[9];
+        const rx = (1.0 - trackingPoint.x - 0.5) * widthRange;
+        const ry = (0.5 - trackingPoint.y) * heightRange;
+
+        const dx_scale = landmarks[0].x - landmarks[5].x;
+        const dy_scale = landmarks[0].y - landmarks[5].y;
+        const scaleDist = Math.sqrt(dx_scale*dx_scale + dy_scale*dy_scale);
+        const rz = lerp(-4.0, 3.0, (scaleDist - 0.08) / 0.20);
+
+        STATE.inter3D.x = lerp(STATE.inter3D.x, rx, 0.35);
+        STATE.inter3D.y = lerp(STATE.inter3D.y, ry, 0.35);
+        STATE.inter3D.z = lerp(STATE.inter3D.z, rz, 0.35);
+
+        targetCoords.textContent = `${STATE.inter3D.x.toFixed(1)}, ${STATE.inter3D.y.toFixed(1)}, ${STATE.inter3D.z.toFixed(1)}`;
+
+        const gesture = detectGesture(landmarks);
+        STATE.currentGesture = gesture;
+        handleGestureTriggers(gesture);
+      } else {
+        // Hand lost
+        STATE.lastLandmarks = null;
+        STATE.interActive = false;
+        STATE.currentGesture = 'None';
+        handVal.innerHTML = `<span class="badge badge-inactive">None</span>`;
+        gestureToast.classList.remove('visible');
+      }
+    }
+
+    function setupMouseFallback() {
+      STATE.trackingMode = 'mouse';
+      STATE.interActive = false;
+      modeBadge.textContent = "MOUSE";
+      modeBadge.className = "badge badge-active";
+      modeBadge.style.background = "rgba(100, 100, 255, 0.15)";
+      modeBadge.style.color = "#8888ff";
+      modeBadge.style.borderColor = "rgba(100, 100, 255, 0.3)";
+      btnCameraToggle.textContent = "Enable Tracking";
+      cameraOverlay.style.border = "1px solid rgba(255, 255, 255, 0.08)";
+      
+      window.addEventListener('mousedown', (e) => {
+        if(e.button === 0 && e.target === renderer.domElement) {
+          STATE.currentGesture = 'Closed_Fist';
+          handVal.innerHTML = `<span class="badge badge-active" style="background: rgba(255,100,0,0.15); color: #ffaa00; border-color: rgba(255,100,0,0.3)">Fist (Gravity)</span>`;
+        }
+      });
+      window.addEventListener('mouseup', () => {
+        STATE.currentGesture = 'None';
+        handVal.innerHTML = `<span class="badge badge-inactive">None</span>`;
+      });
+    }
+
+    function stopCamera() {
+      if (cameraHelperInstance) {
+        cameraHelperInstance.stop();
+      }
+      STATE.cameraActive = false;
+      STATE.trackingMode = 'mouse';
+      STATE.lastLandmarks = null;
+      // Clear webcam canvas drawing
+      webcamCanvasCtx.clearRect(0, 0, webcamCanvas.width, webcamCanvas.height);
+      setupMouseFallback();
+    }
+
+    const shapeList = ['galaxy', 'heart', 'flower', 'saturn', 'dna', 'fireworks'];
+    const themeList = ['cyberpunk', 'aurora', 'fire', 'cosmic', 'matrix'];
+    
+    function handleGestureTriggers(gestureName) {
+      if (gestureDebounceTimer > 0) {
+        gestureDebounceTimer--;
+        return;
+      }
+
+      if (gestureName !== 'None') {
+        gestureToast.classList.add('visible');
+        
+        let label = gestureName.replace('_', ' ');
+        if(gestureName === 'Closed_Fist') label = 'Closed Fist (Gravity)';
+        if(gestureName === 'Open_Palm') label = 'Open Palm (Repel)';
+        if(gestureName === 'Victory') label = 'Victory (Cycle Shape)';
+        if(gestureName === 'Pointing_Up') label = 'Pointing Up (Cycle Color)';
+        if(gestureName === 'ILoveYou') label = 'I Love You (Vortex)';
+        if(gestureName === 'Thumbs_Up') label = 'Thumbs Up (Spin)';
+        if(gestureName === 'Thumbs_Down') label = 'Thumbs Down (Slow)';
+        
+        gestureToastText.textContent = label;
+      } else {
+        gestureToast.classList.remove('visible');
+      }
+
+      if (gestureName === 'Victory') {
+        const idx = shapeList.indexOf(STATE.activeShape);
+        const nextShape = shapeList[(idx + 1) % shapeList.length];
+        transitionToShape(nextShape);
+        
+        gestureDebounceTimer = 35;
+      } 
+      else if (gestureName === 'Pointing_Up') {
+        const idx = themeList.indexOf(STATE.activeTheme);
+        const nextTheme = themeList[(idx + 1) % themeList.length];
+        transitionToTheme(nextTheme);
+        
+        gestureDebounceTimer = 35;
+      }
+      else if (gestureName === 'Thumbs_Up') {
+        STATE.rotationSpeed = Math.min(2.0, STATE.rotationBaseSpeed * 2.0);
+        sliderRot.value = STATE.rotationSpeed;
+        sliderRotVal.textContent = `${STATE.rotationSpeed.toFixed(1)}x`;
+      }
+      else if (gestureName === 'Thumbs_Down') {
+        STATE.rotationSpeed = Math.max(0.0, STATE.rotationBaseSpeed * 0.5);
+        sliderRot.value = STATE.rotationSpeed;
+        sliderRotVal.textContent = `${STATE.rotationSpeed.toFixed(1)}x`;
+      }
+      else {
+        STATE.rotationSpeed = STATE.rotationBaseSpeed;
+        sliderRot.value = STATE.rotationBaseSpeed;
+        sliderRotVal.textContent = `${STATE.rotationBaseSpeed.toFixed(1)}x`;
+      }
+    }
+
+    function bindUI() {
+      shapeGrid.addEventListener('click', (e) => {
+        const btn = e.target.closest('button');
+        if (!btn) return;
+        transitionToShape(btn.getAttribute('data-shape'));
+      });
+
+      themeGrid.addEventListener('click', (e) => {
+        const btn = e.target.closest('button');
+        if (!btn) return;
+        transitionToTheme(btn.getAttribute('data-theme'));
+      });
+
+      sliderSize.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        STATE.particleSize = val;
+        sliderSizeVal.textContent = val.toFixed(2);
+        if (particlesPoints) {
+          particlesPoints.material.size = val;
+        }
+      });
+
+      sliderMorph.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        STATE.morphSpeed = val;
+        sliderMorphVal.textContent = val.toFixed(3);
+      });
+
+      sliderRot.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        STATE.rotationBaseSpeed = val;
+        STATE.rotationSpeed = val;
+        sliderRotVal.textContent = `${val.toFixed(1)}x`;
+      });
+
+      sliderForce.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        STATE.forceIntensity = val;
+        sliderForceVal.textContent = val.toFixed(1);
+      });
+
+      btnCameraToggle.addEventListener('click', () => {
+        if (STATE.cameraActive) {
+          stopCamera();
+        } else {
+          initCameraTracking();
+        }
+      });
+
+      btnBurst.addEventListener('click', () => {
+        triggerDynamicBurst(
+          (Math.random() - 0.5) * 4.0, 
+          (Math.random() - 0.5) * 4.0, 
+          (Math.random() - 0.5) * 2.0
+        );
+      });
+
+      btnAllowCamera.addEventListener('click', () => {
+        initCameraTracking();
+      });
+
+      btnSkipCamera.addEventListener('click', () => {
+        permissionOverlay.classList.add('hidden');
+        setupMouseFallback();
+      });
+    }
+
+    let lastTime = 0;
+    let frames = 0;
+    let fpsInterval = 0;
+
+    function render(time) {
+      requestAnimationFrame(render);
+
+      const delta = (time - lastTime) * 0.001;
+      lastTime = time;
+
+      frames++;
+      fpsInterval += delta;
+      if (fpsInterval >= 1.0) {
+        fpsVal.textContent = `${frames} FPS`;
+        frames = 0;
+        fpsInterval = 0;
+      }
+
+      // Draw camera PiP and skeleton continuously if camera is active
+      if (STATE.cameraActive) {
+        drawWebcamCanvas();
+      }
+
+      if (particlesPoints && STATE.rotationSpeed > 0) {
+        particlesPoints.rotation.y += 0.12 * STATE.rotationSpeed * delta;
+        particlesPoints.rotation.x = Math.sin(time * 0.00015) * 0.15;
+      }
+
+      if (particlesPoints) {
+        const geoPos = particlesPoints.geometry.attributes.position;
+        const geoCol = particlesPoints.geometry.attributes.color;
+        
+        const posArr = geoPos.array;
+        const colArr = geoCol.array;
+        
+        const centerOffsetTime = time * 0.001;
+        
+        const interact = STATE.interActive;
+        const interX = STATE.inter3D.x;
+        const interY = STATE.inter3D.y;
+        const interZ = STATE.inter3D.z;
+        const gesture = STATE.currentGesture;
+
+        if (trackerMesh) {
+          if (interact) {
+            trackerMesh.material.opacity = lerp(trackerMesh.material.opacity, 0.65, 0.1);
+            trackerMesh.children[0].intensity = lerp(trackerMesh.children[0].intensity, 1.8 * STATE.forceIntensity, 0.1);
+            trackerMesh.position.copy(STATE.inter3D);
+          } else {
+            trackerMesh.material.opacity = lerp(trackerMesh.material.opacity, 0.0, 0.15);
+            trackerMesh.children[0].intensity = lerp(trackerMesh.children[0].intensity, 0.0, 0.15);
+          }
+        }
+
+        const radius = 3.6;
+        const force = STATE.forceIntensity;
+
+        for (let i = 0; i < STATE.N; i++) {
+          const i3 = i * 3;
+          
+          let tx = targetPos[i3];
+          let ty = targetPos[i3+1];
+          let tz = targetPos[i3+2];
+
+          currentColor[i3] += (targetColor[i3] - currentColor[i3]) * STATE.colorMorphSpeed;
+          currentColor[i3+1] += (targetColor[i3+1] - currentColor[i3+1]) * STATE.colorMorphSpeed;
+          currentColor[i3+2] += (targetColor[i3+2] - currentColor[i3+2]) * STATE.colorMorphSpeed;
+
+          if (particleLife[i] > 0) {
+            velocities[i3+1] -= 0.004 * STATE.forceIntensity;
+            
+            currentPos[i3] += velocities[i3];
+            currentPos[i3+1] += velocities[i3+1];
+            currentPos[i3+2] += velocities[i3+2];
+
+            velocities[i3] *= 0.965;
+            velocities[i3+1] *= 0.965;
+            velocities[i3+2] *= 0.965;
+
+            particleLife[i] -= 0.012;
+
+            if (particleLife[i] > 0.7) {
+              colArr[i3] = 1.0; colArr[i3+1] = 0.95; colArr[i3+2] = 0.85;
+            } else {
+              const colorPct = (particleLife[i] / 0.7);
+              colArr[i3] = lerp(currentColor[i3], 1.0, colorPct);
+              colArr[i3+1] = lerp(currentColor[i3+1], 0.45 * colorPct, colorPct);
+              colArr[i3+2] = lerp(currentColor[i3+2], 0.0, colorPct);
+            }
+
+            posArr[i3] = currentPos[i3];
+            posArr[i3+1] = currentPos[i3+1];
+            posArr[i3+2] = currentPos[i3+2];
+
+          } else {
+            currentPos[i3] += (tx - currentPos[i3]) * STATE.morphSpeed;
+            currentPos[i3+1] += (ty - currentPos[i3+1]) * STATE.morphSpeed;
+            currentPos[i3+2] += (tz - currentPos[i3+2]) * STATE.morphSpeed;
+
+            const p = centerOffsetTime * 0.85 + noiseOffsets[i];
+            let fx = currentPos[i3] + Math.sin(p) * 0.06;
+            let fy = currentPos[i3+1] + Math.cos(p * 1.3) * 0.06;
+            let fz = currentPos[i3+2] + Math.sin(p * 1.6) * 0.06;
+
+            if (interact) {
+              const dx = fx - interX;
+              const dy = fy - interY;
+              const dz = fz - interZ;
+              const distSq = dx*dx + dy*dy + dz*dz;
+              const dist = Math.sqrt(distSq);
+
+              if (dist < radius && dist > 0.05) {
+                const strength = (1.0 - dist / radius) * force;
+
+                if (gesture === 'Open_Palm') {
+                  const push = strength * 0.38;
+                  fx += (dx / dist) * push;
+                  fy += (dy / dist) * push;
+                  fz += (dz / dist) * push;
+                } 
+                else if (gesture === 'Closed_Fist') {
+                  const pull = strength * 0.38;
+                  fx -= (dx / dist) * pull;
+                  fy -= (dy / dist) * pull;
+                  fz -= (dz / dist) * pull;
+                } 
+                else if (gesture === 'ILoveYou') {
+                  const pull = strength * 0.15;
+                  fx -= (dx / dist) * pull;
+                  fy -= (dy / dist) * pull;
+                  fz -= (dz / dist) * pull;
+
+                  const rot = strength * 0.55;
+                  const rx = -dz;
+                  const rz = dx;
+                  const rLen = Math.sqrt(rx*rx + rz*rz);
+                  if (rLen > 0.01) {
+                    fx += (rx / rLen) * rot;
+                    fz += (rz / rLen) * rot;
+                  }
+                }
+              }
+            }
+
+            posArr[i3] = fx;
+            posArr[i3+1] = fy;
+            posArr[i3+2] = fz;
+
+            colArr[i3] = currentColor[i3];
+            colArr[i3+1] = currentColor[i3+1];
+            colArr[i3+2] = currentColor[i3+2];
+          }
+        }
+
+        geoPos.needsUpdate = true;
+        geoCol.needsUpdate = true;
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    // Keyboard Hotkey Overrides for testing
+    window.addEventListener('keydown', (e) => {
+      if (e.key === '1') transitionToShape('galaxy');
+      if (e.key === '2') transitionToShape('heart');
+      if (e.key === '3') transitionToShape('flower');
+      if (e.key === '4') transitionToShape('saturn');
+      if (e.key === '5') transitionToShape('dna');
+      if (e.key === '6') transitionToShape('fireworks');
+
+      if (e.key.toLowerCase() === 'q') transitionToTheme('cyberpunk');
+      if (e.key.toLowerCase() === 'w') transitionToTheme('aurora');
+      if (e.key.toLowerCase() === 'e') transitionToTheme('fire');
+      if (e.key.toLowerCase() === 'r') transitionToTheme('cosmic');
+      if (e.key.toLowerCase() === 't') transitionToTheme('matrix');
+
+      if (e.key === ' ') {
+        triggerDynamicBurst(STATE.inter3D.x, STATE.inter3D.y, STATE.inter3D.z);
+        e.preventDefault();
+      }
+    });
+
+    // Make camera PiP box draggable on screen
+    function initDraggable() {
+      let isDragging = false;
+      let startX, startY;
+      let elX, elY;
+
+      cameraOverlay.addEventListener('mousedown', (e) => {
+        if(e.target === webcamCanvas) {
+          isDragging = true;
+          startX = e.clientX;
+          startY = e.clientY;
+          elX = cameraOverlay.offsetLeft;
+          elY = cameraOverlay.offsetTop;
+          cameraOverlay.style.bottom = 'auto';
+          cameraOverlay.style.right = 'auto';
+          cameraOverlay.style.left = `${elX}px`;
+          cameraOverlay.style.top = `${elY}px`;
+          e.preventDefault();
+        }
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (!isDragging) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        cameraOverlay.style.left = `${elX + dx}px`;
+        cameraOverlay.style.top = `${elY + dy}px`;
+      });
+
+      window.addEventListener('mouseup', () => {
+        isDragging = false;
+      });
+    }
+
+    // Kickstart application
+    window.addEventListener('DOMContentLoaded', () => {
+      initGraphics();
+      bindUI();
+      initDraggable();
+      
+      transitionToShape('galaxy');
+      transitionToTheme('cyberpunk');
+
+      requestAnimationFrame(render);
+    });
+  </script>
+</body>
+</html>
